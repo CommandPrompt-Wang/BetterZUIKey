@@ -7,7 +7,7 @@
    简体中文 丨 <b><a href="README_en.md">English</a></b>
 </p>
 
-[![Android](https://img.shields.io/badge/API-34%2B-green)](https://developer.android.com/about/versions/15) [![Xposed](https://img.shields.io/badge/Xposed-LSPosed-blue)](https://github.com/LSPosed/LSPosed) [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7f52ff)](https://kotlinlang.org) [![Version](https://img.shields.io/github/v/release/CommandPrompt-Wang/BetterZUIKey?display_name=tag&label=Version)](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) [![License](https://img.shields.io/badge/License-GPL--3.0-orange)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-15--17-green)](https://developer.android.com/about/versions/15) [![Xposed](https://img.shields.io/badge/libxposed-API%20102-blue)](https://github.com/libxposed/api) [![Version](https://img.shields.io/github/v/release/CommandPrompt-Wang/BetterZUIKey?display_name=tag&label=Version)](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) [![License](https://img.shields.io/badge/License-GPL--3.0-orange)](LICENSE)
 
 <p>面向联想 ZUXOS 设备的 LSPosed 键盘快捷键覆写模块</p>
 
@@ -17,7 +17,7 @@
 >
 > 你的声音，我会为你送达。
 
-**声明**：本仓库中部分代码由 ClaudeAI 生成，可能存在不准确、不完整甚至有缺陷的地方，如果发现任何问题欢迎提交 [Issues](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues) 或 [Pull Request](https://github.com/CommandPrompt-Wang/BetterZUIKey/pulls)。
+**声明**：本仓库中部分代码由 AI 生成，可能存在不准确、不完整甚至有缺陷的地方，如果发现任何问题欢迎提交 [Issues](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues) 或 [Pull Request](https://github.com/CommandPrompt-Wang/BetterZUIKey/pulls)。
 
 <p><sub>应用图标来源未知，如有侵权请联系删除</sub></p>
 
@@ -27,27 +27,27 @@
 
 联想平板的 ZUXOS 中有大量内置键盘快捷键——Win+D 回桌面、Win+Tab 最近任务、Win+P 切换 PC 模式……极大方便了键盘用户的操作习惯，甚至在没有鼠标的情况下也能高效使用平板。
 
-但、不少快捷键根本没有方法被禁用，即使禁用了，系统依旧会吞掉它们。有些快捷键你根本不想用，有些你想换成 AOSP 原生的、没有埋点检测的行为，有些你只是想彻底禁用。
+但不少快捷键根本没有方法被禁用，即使禁用了，系统依旧会吞掉它们。有些快捷键你希望应用接管，有的你想换成 AOSP 原生的、没有埋点检测的行为，有些你只是想彻底禁用。特别是在远程应用中，这一点尤为重要——你希望 `Alt+Tab` 透传给远程桌面，而不是被本地系统拦截。
 
 ![这扯不扯](img/conflict-hotkeys.png)
 
-最扯的是，ZUXOS 的快捷键提示也是自相矛盾的，一边在“系统”快捷键里面写着 `Ctrl+Shift+T` 禁用触摸板，一边在 Edge 快捷键里又写着同样的 `Ctrl+Shift+T` 是撤销关闭标签页——它做了 Edge 的适配，但不多 :D
+此外，ZUXOS 的快捷键提示也是自相矛盾的，一边在“系统”快捷键里面写着 `Ctrl+Shift+T` 可以禁用触摸板，一边在 Edge 快捷键里又写着同样的 `Ctrl+Shift+T` 撤销关闭标签页——它做了 Edge 的适配，但不多 :D
 
-更别提它还将快捷键提示窗在 AOSP 的 `Meta+/` 基础上又加了 `Ctrl+/` ~~敲代码的应该知道这个快捷键被占的意义~~
-
-以及不少私有键无法被市面上的按键映射工具正确识别和映射
+更别提它还将快捷键提示窗在 AOSP 的 `Meta+/` 基础上又加了 `Ctrl+/` ~~敲代码的应该知道这个快捷键被占的意义~~；以及不少私有键无法被市面上的按键映射工具正确识别和映射。
 
 BetterZUIKey 是一个 [LSPosed](https://github.com/LSPosed/LSPosed) 模块，通过接管 ZUXOS 的键盘快捷键处理链，允许你在每条快捷键 ~~的屎山分支~~ 上独立选择行为。
 
 ## 功能特性
 
 - **50+ 快捷键独立控制** — Win+字母、Win+功能键、Ctrl/Alt/Shift 组合、ZUXOS 物理键、AOSP 辅助键
-- **5 种覆写模式** — 保持默认 / 启用 ZUX 实现 / 启用 AOSP 实现 / 关闭（清洗并透传前台 app） / 忽略（彻底吞掉）
+- **5 种覆写模式** — 保持默认 / 启用 ZUX 实现 / 启用 AOSP 实现 / 关闭（放行） / 忽略（彻底吞掉）
   - 部分快捷键使用独立选项标签（如 Ctrl+Enter 四档：跟随系统 / 插入换行 / 透传 / 忽略）
 - **内置更新检查** — 启动时自动检查 / 长按卡片立即检查，四通道可选（自动 / GitHub / GitHub 镜像 / 个人镜像）；发现新版本可在弹窗内查看更新日志
 - **应用模板** — 不同 app 前台时自动切换快捷键配置
+- **Win 单按与组合键** — 支持单按放行、映射到其他按键，以及将未被接管的 Win 组合键完整透传给前台应用
 - **虚拟 Fn 键** — 用顶部多媒体键模拟 F1~F12，支持键盘 profile 自动编辑、导入导出
   - 内置 scanCode 探测器，帮你映射物理键盘的 Fn 区
+  - FnLock 切换快捷键默认为 ``Win + ` ``，可自定义或禁用
 - **隐藏功能启用** — 无视 ROW/CN/KR 区域差异行为，强制启用 Meta 长按→语音助手 等功能
 - **更强的智能键** — 增加「执行命令」功能，内置脚本模板；可与 Termux 集成
 - **输入法增强** — 自定义输入法切换 / 输入法语言切换快捷键
@@ -65,72 +65,54 @@ BetterZUIKey 是一个 [LSPosed](https://github.com/LSPosed/LSPosed) 模块，�
 
 | 模块 | 适用输入法 | 主要内容 |
 |------|-----------|----------|
-| [Gboard 增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-GboardExt) | Gboard | 严格模式（语言切换只由框架决定）、标点管线、引号 / 括号自动补全、中文态 Enter 不提交 |
-| [搜狗输入法联想版增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-SougouOEMExt) | 联想 OEM 版搜狗输入法 | 把语言**暴露为 subtype**、严格模式、标点管线、中文态大写字母、引号 / 括号自动补全 |
+| [Gboard 增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-GboardExt) | Gboard | 内部语言**暴露为 subtype**, 严格模式（语言切换只由框架决定）、标点管线、引号 / 括号自动补全、中文态 Enter 不提交 |
+| [搜狗输入法联想版增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-SougouOEMExt) | 联想 OEM 版搜狗输入法 | subtype 暴露、严格模式、标点管线、中文态大写字母、引号 / 括号自动补全 |
+| [微信输入法增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-WeTypeExt) | 微信输入法 | subtype 暴露、严格模式、标点管线、引号 / 括号自动补全 |
 
 用法：在「输入法增强 → 输入法适配管理 → 使用系统框架」里勾上对应输入法，由框架接管语言切换；需要适配的内部行为则由组件模块负责。
 
 > **如果要新增输入法插件，请提交 [issue](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues/new?template=new-ime-plugin.yml)**（选择「🧩 新增输入法插件」模板）。
 
-## 层次架构
+## 工作方式
 
-ZUXOS 的键盘快捷键分发有五层（L0~L4），BetterZUIKey 在其中 4 层都插入了拦截点：
+BetterZUIKey 在系统服务中接管键盘事件和快捷键处理，并根据全局设置或当前应用的模板决定行为。不同 Android 版本的系统输入链有所不同，模块会选择对应的兼容路径。
 
-| Layer | Hook Point | Scope |
-|-------|-----------|-------|
-| **L0** | `KeyboardShortcutController.interceptKeyBeforeQueueing()` | Win+Tab, Win+L, Win+P, Win+Back, Ctrl+Space, Ctrl+Enter, Ctrl+/, Ctrl+Shift+T, FnLock, Win+Alt+3~6 |
-| **L1** | `KeyboardShortcutController.interceptKeyBeforeDispatching()` | Win+字母 (S/A/D/I/E/N/M/W/1~8/↑↓), Ctrl+Shift, Alt+Shift |
-| **L2** | *(ZUI internal delegate — not hooked)* | Win+I → launchSettings, Meta 单按 → triggerShowAllApps 等。ZUI 内部将部分快捷键委托给 AOSP L3，BetterZUIKey 在 L1 处 strip Meta 后放行即可 |
-| **L3** | `PhoneWindowManager.interceptKeyGestureEvent()` | AOSP 原生 gesture（type=1/7/8/12/52/53/201） |
-| **L4** | `KeyboardShortcutController.handleKeyGestureEvent()` | ZUI 专属 gesture（type=300/302/305/306/307/308/309/310/311/312） |
-
-如果没有特殊说明，这些挂钩在用户界面的表现是，左侧开关等价于系统开关（如果有），右侧下拉框控制实际触发行为。
+如果没有特殊说明，用户界面中的左侧开关对应系统开关（如果有），右侧下拉框控制实际触发行为。
 
 ![举例](img/gui-example.jpg)
 
-- 为了保证挂钩触发，建议保持系统开关打开，而在软件内修改触发行为
-  - 当修改触发行为时，会自动切换系统开关
+- 为了保证拦截生效，建议保持系统开关处于打开状态，在模块内自定义触发行为（在模块中修改触发行为时，会自动同步打开对应的系统开关）
+- ZUXOS 的部分系统开关关闭后等效于“忽略”（系统直接吞掉按键，前台应用同样收不到）——这也是本模块存在的意义：保持系统开关打开，由 BetterZUIKey 精细控制按键是放行、覆写还是映射
 
-- ZUXOS 的部分系统开关关闭后，等效于软件的“忽略”，也就是按键会被吞掉
-  - 这也是本插件存在的意义
-
-
-```
-App (Config.json)
-    ↕ ContentProvider IPC (ConfigSyncProvider)
-system_server (MainHook)
-    ├── L0 ⟶ L1 ⟶ L4  (KeyboardShortcutController)
-    │         ⬂
-    │       L3 (PhoneWindowManager, AOSP native)
-    ├── MetaKeyRouter (Win 短按/长按路由)
-    ├── FnKeyManager (虚拟 Fn + FnLock)
-    └── IMEDispatcher (InputConnection commitText / 按键注入)
-```
 
 ## 模块安装
 
-0. **前置条件**：~~已 root +~~ 安装 [LSPosed](https://github.com/LSPosed/LSPosed)、ZUXOS
-    - 已实现不给 BetterZUIKey 挂载 Root 也能修改系统设置的功能
-    - 当前仅测试 1.5.04 (Android 16)，不确定基于 Android 15 的低版本是否生效
+0. **前置条件**：ZUXOS 设备，以及支持 [libxposed API 102](https://github.com/libxposed/api) 的 LSPosed 框架
+    - BetterZUIKey 不必（直接）获得 Root 权限即可修改系统设置；部分功能（如拉起 Termux）需要额外授权
+    - 系统服务适配范围为 Android 15–17（SDK 35–37）；Android 16 和 ZUXOS 2.5 / Android 17 已实机验证，Android 15 已完成系统镜像适配核查，但未进行实机验证。其他版本不在当前适配范围内
+    - Android 16 及更低版本此后不再额外适配或开发新功能，如有严重问题请在 v2.3.0 之前报告
     - 欢迎提交 [Issue](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues) 和 [Pull Request](https://github.com/CommandPrompt-Wang/BetterZUIKey/pulls)
 1. 在 [Releases](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) 下载最新 APK
-2. 安装后在 LSPosed Manager 中激活模块（勾选 `system_server` 和 `android`）
+2. 安装后在 LSPosed Manager 中激活模块，并确认「系统框架」作用域已启用
 3. 重启 system_server（您的 Root 管理器内提供软重启，无需重启设备）
+   - 由于 libxposed API 102 带来了热重载功能，此后更新模块后无需再次重启 system_server
+   - 若遇到偶发异常，可尝试软重启或冷重启 system_server；无论问题是否借此恢复，都欢迎在 [Issue](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues) 中反馈详情与机型日志，帮助我们持续完善兼容性
 4. 打开应用，主页显示 `✅ 已激活` 即成功
    - 你可以忽略缺少 Root 权限的提示
-   - 更新后如果遇到作用域错误的提示，除了真的选错了外有可能是 IPC 错误，但强烈建议再重启一次。如果仍不可用，请 [提出issue](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues)
+   - 更新后若遇到作用域错误提示，除未勾选作用域外，也可能是偶发的 IPC 延迟，建议先重启一次 system_server；若仍不可用，请 [提出issue](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues)
 
 ## 开发构建
 
 ```bash
-git clone https://github.com/CommandPrompt-Wang/BetterZUIKey.git
+git clone --recurse-submodules https://github.com/CommandPrompt-Wang/BetterZUIKey.git
 cd BetterZUIKey
-./gradlew assembleDebug
-# APK at: app/build/outputs/apk/debug/app-debug.apk
+bash ./gradlew assembleDebug
+# APK: app/build/outputs/apk/debug/BetterZUIKey-v<版本>.apk
 ```
 
-需要 Android Studio + JDK 17 + Android SDK 34+。
-- ~~模块通过反射调用 Xposed 框架因此本身不依赖任何特定版本的 Xposed API~~
+已有仓库可使用 `git submodule update --init --recursive` 拉取子模块；子模块地址使用了 GitHub SSH，需要配置相应访问权限。
+
+构建需要 Android SDK 37；项目的 Gradle daemon 工具链为 JDK 21，Java 源码兼容级别为 17。Android Studio 可用于开发，但命令行构建不要求安装它。
 - 需要 [libxposed](https://github.com/libxposed/api) API 102
 - API 102 支持模块代码热重载；更新模块后由框架自动重载，旧代 Hook 与后台任务会先清理
 
@@ -142,7 +124,7 @@ cd BetterZUIKey
    - 左侧开关：系统开关的投射（如果有）
    - 右侧下拉框：覆写模式
    - 点击展开下拉菜单
-2. **模板** — 创建针对特定应用的快捷键模板
+2. **模板** — 创建针对特定应用的快捷键模板；多个启用的模板匹配同一应用时，列表中的第一个生效，未覆写的选项继承全局设置
 3. **设置** — 总开关、虚拟 Fn、输入法增强、Termux、外观、日志级别、语言
 4. **求投喂** — 每个版本首次启动时提示一次；点「此版本不再提示」即跳过该版本，升级到新版本号会再提示一次
 
@@ -154,10 +136,10 @@ cd BetterZUIKey
 
 | 模式 | 效果 |
 |------|------|
-| **保持默认** | 跟随 ZUXOS 系统开关（开→ZUI，关→透传） |
+| **保持默认** | 跟随 ZUXOS 原有行为和系统开关；部分系统开关关闭后仍可能吞掉按键 |
 | **启用 ZUX 实现** | 强制执行 ZUXOS 快捷键行为 |
 | **启用 AOSP 实现** | 拦截 ZUXOS，交由 AOSP 原生实现 |
-| **关闭** | 不拦截，按键直达前台 app |
+| **关闭** | 禁用对应快捷键的系统拦截，直接放行给前台应用 |
 | **忽略** | 吞掉按键，系统和 app 都收不到 |
 
 对于两个「智能键」（507/508）：
@@ -181,8 +163,14 @@ cd BetterZUIKey
 | **透传** | 无条件放行给前台应用 |
 | **忽略** | 消费事件，系统和应用都收不到 |
 
-特别应注意的是，大部分应用不会也无法响应 Meta 按下的事件，因此“关闭”在大部分时候是没有意义的。一种可能的解决方法是使用下面的「映射到…」：在远程机器上把 `` Ctrl+Alt+` `` 设为 `Win`，本机这边做一个 `Win` → `` Ctrl+Alt+` ``的映射。这样按本机的 Win，远端也能响应。
- - 顺带一提，此时特别适合使用应用模板功能
+### Win 透传与远程桌面
+
+- 将 **Win 单按**设为「关闭」（也就是放行）后，单独短按会向前台应用发送完整的 Win 按下和抬起；未被其他快捷键或 Fn 功能接管的 `Win + X` 也可完整透传，这适用于 Termux-X11 等需要接收 Win 的应用。这里的 `X` 代表其他按键，不限于字母 X。
+- 将 Win 单按设为「映射到…」，可以录制单键或组合键，并选择是否区分左右修饰键。已启用的 Win 组合键仍可优先于单键映射；模板可以为不同应用设置不同的映射目标。这一点对于无法处理 Win 的远程桌面客户端特别有用。你可以在本机将这类应用的 `Win` 映射为 ``Ctrl+Alt+` ``，并在远程主机将该组合映射为 `Win`，以实现透传。
+- 已配置且不处于「关闭」状态的 Win 组合键、Fn 功能以及其他各类快捷键仍会按照相应规则处理。比如如果没有为 `Win+E` 配置模板，且全局设置为「保持默认」，那么在本机按下 `Win+E` 会触发 ZUXOS 的文件管理器；设为「忽略」则会完全吞掉该组合键。
+- 如欲将某个组合键交给特定的一个或一类应用，推荐使用应用模板批量覆盖默认设置。
+
+ZUXOS 2.5 为部分国产远程桌面应用提供了全屏快捷键直通白名单（ToDesk、UU 远程、向日葵），但它不覆盖所有应用，也不能解决客户端本身不响应 Win 的情况。BetterZUIKey 的处理优先于系统路径，且覆盖面相对较广，仍可通过应用模板精确配置透传或映射，与系统白名单互不冲突。
 
 ### 语言轮转顺序
 
@@ -209,19 +197,21 @@ cd BetterZUIKey
 ```
 app/src/main/java/moe/lovefirefly/betterzuikey/
 ├── Hook/                        # Xposed 拦截层 (system_server)
-│   ├── MainHook.java            # 入口 + L0~L4 安装 + IME hook 分发
-│   ├── L0Interceptor.java         # interceptKeyBeforeQueueing
-│   ├── L1Interceptor.java         # interceptKeyBeforeDispatching
+│   ├── MainHook.java              # 入口 + 版本兼容路径与 Hook 安装
+│   ├── PlatformHookProfile.java   # Android 版本兼容路径
+│   ├── L0Interceptor.java         # ZUI 按键入队前拦截
+│   ├── L1Interceptor.java         # ZUI 按键分发前拦截
 │   ├── L3Interceptor.java         # AOSP gesture (PhoneWindowManager)
 │   ├── L4Interceptor.java         # ZUI gesture (handleKeyGestureEvent)
-│   ├── MetaKeyRouter.java         # Win 短按/长按路由 + 组合键误触修复
-│   ├── ZUIKeyHook.java            # 507/508 智能键
+│   ├── MetaKeyRouter.java         # Win 单按、长按和映射路由
+│   ├── MetaPassthroughState.java  # Win 组合键透传状态
+│   ├── ZUIKeyHook.java            # 智能键映射参考；实际拦截在 L0
 │   ├── FnKeyManager.java          # 虚拟 Fn + FnLock
 │   ├── HookContext.java           # 共享状态 + 配置热重载 + 智能键命令
 │   ├── KeyInjector.java           # 按键注入 + 修饰键匹配
 │   ├── ConfigIPCManager.java      # Hook ↔ App IPC
 │   ├── ForegroundTracker.java     # 前台 App 跟踪（模板匹配）
-│   ├── MetaTrace.java             # 诊断：Meta 键路径追踪（默认关）
+│   ├── MetaTrace.java             # 诊断：Meta 键路径 DEBUG 日志
 │   ├── PassthroughTrace.java      # 诊断：透传路径追踪（默认关）
 │   └── HookCompat.java            # libxposed API 兼容封装
 ├── Config/

@@ -49,10 +49,10 @@ Each shortcut can independently select one of the following modes:
 
 | Mode | Description |
 |------|-------------|
-| **Keep Default** | Follows ZUX system switch: ON → ZUX, OFF → pass-through |
+| **Keep Default** | Follow original ZUXOS behavior and system switch; some disabled system switches may still swallow keys |
 | **Use ZUX** | Enable ZUX shortcut behavior, ignoring system switch state |
 | **Use AOSP** | Block ZUX handling, delegate to Android native implementation |
-| **Off** | Disable interception; events pass through to the foreground app |
+| **Off** | Disable system shortcut interception, passing the key directly to the foreground app |
 | **Block** | Consume the key event without any action; neither system nor app receives it |
 
 #### 🔄 Auto Switch Toggle
@@ -98,13 +98,16 @@ If IME Enhancement binds Win long-press to switching while accepting text, IME s
 
 **Special case: Win single-press set to Off (pass-through)**
 
-| What you actually did | Foreground app receives | System |
-|-----------------------|-------------------------|--------|
-| Quick tap on Win | A restored Meta down/up pair | Dock does not open |
-| Win + letter (e.g. `Win+E`) | Only the letter, **no** Win | ZUI shortcut handled as usual |
-| Long-press Win | Nothing | Per the "Win long-press" table above |
+| Action | Foreground app | System |
+|--------|----------------|--------|
+| Quick tap on Win | Receives restored Meta down/up pair | Dock does not open |
+| Unhandled Win + key (e.g. `Win+X`) | Receives full pass-through (including Win and the key) | No system action |
+| Enabled Win shortcut (e.g. `Win+E` set to "Keep Default") | Depends on that shortcut's configuration | Standard shortcut logic (e.g. opens file manager) |
+| Long-press Win | Receives nothing (no action) | Per the "Win long-press" table above |
 
-> Most apps can't and won't respond to a bare Win press. One way around it is "Map to…" below: set `` Ctrl+Alt+` `` as Win on the remote machine, then map `Win` → `` Ctrl+Alt+` `` here (an app template is the tidy way). Now a local Win press registers remotely.
+> 💡 Unhandled `Win + X` combinations (where X represents any other key, not limited to letters) are cleanly passed through to the foreground app, making this ideal for environments like Termux-X11 that require full Win combinations.
+>
+> Most conventional apps do not respond to a standalone Win press. For remote desktop clients that cannot handle Win, the recommended solution is "Map to…" below: map `Win` to ``Ctrl+Alt+` `` on the tablet and map that combo back to `Win` on the remote host, using an app template for seamless forwarding.
 
 **Special case: Win single-press set to "Map to…"**
 
@@ -112,16 +115,18 @@ Picking it opens a capture dialog; press the key or combo you want (single keys 
 
 A tap on `Esc` / `Backspace` records that key; long-press them to cancel / clear. Pressing OK with an empty box clears the mapping and drops the card to "Off".
 
-| What you actually did | Foreground app receives | System |
-|-----------------------|-------------------------|--------|
-| Quick tap on Win | The configured key / combo (Win is **replaced**) | Dock does not open |
+| Action | Foreground app | System |
+|--------|----------------|--------|
+| Quick tap on Win | Receives configured key / combo (Win is replaced) | Dock does not open |
 | Enabled Win shortcut (e.g. `Win+E`) | Depends on shortcut configuration | Shortcut takes priority over the mapping |
-| Unhandled Win + key | The mapped target and the key | No corresponding shortcut |
-| Long-press Win | Active mapped target held until release | Per the "Win long-press" table above |
+| Unhandled Win + key | Receives mapped target and the key | No corresponding shortcut |
+| Long-press Win | Receives active mapped target held until release | Per the "Win long-press" table above |
 
 If the mapped target has already been emitted, it is released before a priority shortcut; earlier key events cannot be undone.
 
 For example, set it to `Esc` to make a Win tap act as `Esc`, or `Ctrl+C` to make it a copy shortcut. The mapped modifiers are injected as **real key events** in sequence, so continuous operations that require holding Ctrl (Ctrl+drag in a remote desktop) still work.
+
+> 💡 **Relationship with ZUXOS 2.5 Remote Whitelist**: ZUXOS 2.5 provides a full-screen shortcut pass-through whitelist for select domestic remote desktop apps (ToDesk, UU Remote, Sunlogin). BetterZUIKey operates earlier in the system pipeline with broader coverage and allows remapping when clients cannot handle Win, without conflicting with the system whitelist.
 
 **Special case: Ctrl + Enter**
 
@@ -273,28 +278,43 @@ Go to Settings tab → "IME Enhancement". Bind a physical key combo for "Switch 
 
 When accepting text, Win long-press prioritizes IME switching (500ms timer); otherwise voice assistant (2s timer).
 
-#### IME Profiles
+#### Adaptation Strategies & Management
 
-The module auto-matches the current IME and executes a switching strategy via JSON profiles. Two strategies:
+Under "IME Enhancement → IME Adaptation Management", you can configure the adaptation strategy for each detected input method:
 
-| Strategy | How it works | Use case |
-|----------|-------------|----------|
-| `framework` | Reflectively calls `switchToNextInputMethod()` | IMEs with declared subtypes (very rare) |
-| `keyremap` | Injects a key combo to the IME | Universal, all IMEs supported |
+| Strategy | How it works & Highlights | Use case |
+|----------|---------------------------|----------|
+| **Use System Framework** | Let the system IME framework manage language switching, **cycling in a custom rotation order by naming target subtypes** | IMEs with an installed [component module](#-component-modules) (which exposes languages as subtypes), or IMEs with native subtype support |
+| **Remap Shortcut** | Intercept key presses and inject the IME's native language-switch shortcut (e.g. Shift or a specific combo) into the app | Universal fallback for regular IMEs without a dedicated component module |
 
-Use "IME Enhancement → Make Profile" to quickly create a profile via a three-step form (pick IME → choose strategy → record shortcut). The generated JSON can be copied with one tap. Or use "Manage Profiles" to import existing JSON files or manage profiles (rename, delete, restore builtins). Each profile binds to one IME package; no match means no action.
+**Language Rotation Order Setup**:
+1. Check "Use System Framework" in Adaptation Management;
+2. **Long-press** the IME entry to open the "Language Rotation Order" page, then drag to arrange your preferred sequence (the sequence is **saved independently per input method**);
+3. To cycle through more than two languages, turn on "**Override default rotation order**" on that page (AOSP system framework defaults to cycling only between the 2 most recently used languages).
+
+#### 🧩 Component Modules
+
+Since v1.7.0, BZK no longer hooks IME processes directly. Adapting IME internals has been split into independent component modules so each can evolve at its own pace:
+
+| Module | Target IME | Key Features |
+|--------|------------|--------------|
+| [Gboard Ext](https://github.com/CommandPrompt-Wang/BetterZUIKey-GboardExt) | Gboard | Internal language **exposed as subtype**, strict mode (language switching decided solely by framework), punctuation pipeline, quote/bracket auto-pairing, Enter does not commit in Chinese mode |
+| [Lenovo OEM Sogou Ext](https://github.com/CommandPrompt-Wang/BetterZUIKey-SougouOEMExt) | Lenovo OEM Sogou IME | Subtype exposure, strict mode, punctuation pipeline, uppercase letters in Chinese mode, quote/bracket auto-pairing |
+| [WeChat IME Ext](https://github.com/CommandPrompt-Wang/BetterZUIKey-WeTypeExt) | WeChat Input Method | Subtype exposure, strict mode, punctuation pipeline, quote/bracket auto-pairing |
 
 ---
 
 ## ⚠ Important Notes
 
-1. This module requires **LSPosed 2.0.x+**. Enable it in the LSPosed manager and set scope to **System Framework**.
+1. This module is developed on **libxposed API 102** and requires an LSPosed framework supporting API 102. Please activate the module in LSPosed Manager and ensure the "**System Framework**" scope is enabled. Thanks to API 102 hot-reloading, subsequent module updates usually do not require restarting system_server.
 
-2. Modifying shortcut behavior may cause system issues or conflicts. Understand the effects before making changes.
+2. System service compatibility paths cover Android 15–17 (SDK 35–37).
 
-3. Some shortcuts are ineffective on the lock screen or in certain scenarios — this is a ZUI system limitation, not a module issue.
+3. Modifying shortcut behavior may cause system issues or conflicts. Understand the effects before making changes.
 
-4. If keyboard behavior becomes abnormal, turn off the module master switch, reboot, and troubleshoot step by step.
+4. Some shortcuts are ineffective on the lock screen or in certain scenarios — this is a ZUI system limitation, not a module issue.
+
+5. If keyboard behavior becomes abnormal, turn off the module master switch, reboot, and troubleshoot step by step.
 
 ---
 
