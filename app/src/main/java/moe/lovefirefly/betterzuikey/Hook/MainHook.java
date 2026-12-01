@@ -1047,6 +1047,51 @@ public class MainHook extends XposedModule {
                             }
                         },
                         IBinder.class, KeyEvent.class);
+                hookCheckedMethod(
+                        this, kgc, "interceptKeyBeforeDispatching",
+                        new HookCompat.HookCallback() {
+                            @Override
+                            protected void afterHookedMethod(HookCompat.HookParam param) {
+                                Object raw = param.args.length > 1 ? param.args[1] : null;
+                                if (!(raw instanceof KeyEvent)) return;
+                                KeyEvent event = (KeyEvent) raw;
+                                if (!event.isMetaPressed()) return;
+                                ctx.checkConfigChanged();
+                                if (ctx.cfg == null || !ctx.cfg.zuxKeyboardFuncEnabled
+                                        || MetaTrace.isTraceOnly()) {
+                                    return;
+                                }
+                                int kc = event.getKeyCode();
+                                boolean isMetaTap = ctx.isSyntheticMetaTap(event)
+                                        && (kc == KeyEvent.KEYCODE_META_LEFT
+                                                || kc == KeyEvent.KEYCODE_META_RIGHT);
+                                if (ctx.isPassthroughReplayEvent(event) || isMetaTap) {
+                                    param.setResult(0L);
+                                    MetaTrace.decision("KGC",
+                                            "passthrough interceptKeyBeforeDispatching → 0",
+                                            "kc=", String.valueOf(kc),
+                                            event.getAction() == KeyEvent.ACTION_DOWN ? " D" : " U");
+                                }
+                            }
+                        },
+                        IBinder.class, KeyEvent.class, int.class);
+                // SDK 37 ZUI: REMOTE_DESKTOP_APP_LIST (ToDesk/UU/Sunlogin) in immersive mode
+                // returns true from shouldSkipSystemKeyHandle(), which skips L1 (KSC beforeDispatching)
+                // and breaks Win "Map to...", Win+X, Alt+Tab, etc.
+                hookCheckedMethod(
+                        this,
+                        "com.zui.server.input.keyboard.key.policy.KeyboardZuiKeyInputPolicy",
+                        mClassLoader, "shouldSkipSystemKeyHandle",
+                        new HookCompat.HookCallback() {
+                            @Override
+                            protected void beforeHookedMethod(HookCompat.HookParam param) {
+                                ctx.checkConfigChanged();
+                                if (ctx.cfg != null && ctx.cfg.zuxKeyboardFuncEnabled) {
+                                    param.setResult(false);
+                                }
+                            }
+                        },
+                        KeyEvent.class);
             }
         } catch (Throwable t) {
             LogHelper.log(VerboseLevel.ERROR,
