@@ -7,7 +7,7 @@
    简体中文 丨 <b><a href="README_en.md">English</a></b>
 </p>
 
-[![Android](https://img.shields.io/badge/API-34%2B-green)](https://developer.android.com/about/versions/15) [![Xposed](https://img.shields.io/badge/Xposed-LSPosed-blue)](https://github.com/LSPosed/LSPosed) [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7f52ff)](https://kotlinlang.org) [![Version](https://img.shields.io/github/v/release/CommandPrompt-Wang/BetterZUIKey?display_name=tag&label=Version)](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) [![License](https://img.shields.io/badge/License-GPL--3.0-orange)](LICENSE)
+[![Android Hook](https://img.shields.io/badge/Hook%20SDK-35%E2%80%9337-green)](https://developer.android.com/about/versions) [![Xposed](https://img.shields.io/badge/Xposed-LSPosed-blue)](https://github.com/LSPosed/LSPosed) [![Version](https://img.shields.io/github/v/release/CommandPrompt-Wang/BetterZUIKey?display_name=tag&label=Version)](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) [![License](https://img.shields.io/badge/License-GPL--3.0-orange)](LICENSE)
 
 <p>面向联想 ZUXOS 设备的 LSPosed 键盘快捷键覆写模块</p>
 
@@ -46,6 +46,7 @@ BetterZUIKey 是一个 [LSPosed](https://github.com/LSPosed/LSPosed) 模块，�
   - 部分快捷键使用独立选项标签（如 Ctrl+Enter 四档：跟随系统 / 插入换行 / 透传 / 忽略）
 - **内置更新检查** — 启动时自动检查 / 长按卡片立即检查，四通道可选（自动 / GitHub / GitHub 镜像 / 个人镜像）；发现新版本可在弹窗内查看更新日志
 - **应用模板** — 不同 app 前台时自动切换快捷键配置
+- **Win 单按映射** — 将 Win 单按映射为任意按键或组合键，适用于远程桌面等场景
 - **虚拟 Fn 键** — 用顶部多媒体键模拟 F1~F12，支持键盘 profile 自动编辑、导入导出
   - 内置 scanCode 探测器，帮你映射物理键盘的 Fn 区
 - **隐藏功能启用** — 无视 ROW/CN/KR 区域差异行为，强制启用 Meta 长按→语音助手 等功能
@@ -67,6 +68,7 @@ BetterZUIKey 是一个 [LSPosed](https://github.com/LSPosed/LSPosed) 模块，�
 |------|-----------|----------|
 | [Gboard 增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-GboardExt) | Gboard | 严格模式（语言切换只由框架决定）、标点管线、引号 / 括号自动补全、中文态 Enter 不提交 |
 | [搜狗输入法联想版增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-SougouOEMExt) | 联想 OEM 版搜狗输入法 | 把语言**暴露为 subtype**、严格模式、标点管线、中文态大写字母、引号 / 括号自动补全 |
+| [微信输入法增强](https://github.com/CommandPrompt-Wang/BetterZUIKey-WeTypeExt) | 微信输入法 | 暴露中 / 英 subtype、框架语言切换与严格模式、英文候选控制、标点 / 配对和物理键盘快捷键增强 |
 
 用法：在「输入法增强 → 输入法适配管理 → 使用系统框架」里勾上对应输入法，由框架接管语言切换；需要适配的内部行为则由组件模块负责。
 
@@ -109,12 +111,13 @@ system_server (MainHook)
 
 ## 模块安装
 
-0. **前置条件**：~~已 root +~~ 安装 [LSPosed](https://github.com/LSPosed/LSPosed)、ZUXOS
+0. **前置条件**：安装 [LSPosed 2.0.0+](https://github.com/LSPosed/LSPosed)、运行 ZUXOS
     - 已实现不给 BetterZUIKey 挂载 Root 也能修改系统设置的功能
-    - 当前仅测试 1.5.04 (Android 16)，不确定基于 Android 15 的低版本是否生效
+    - 当前 Hook 按 Android SDK 35–37（Android 15–17）分版本适配；SDK 34 及未适配的 SDK 会跳过 Hook
+    - 当前主线已针对 ZUXOS 2.5（SDK 37）修复 Win 透传和远程桌面映射
     - 欢迎提交 [Issue](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues) 和 [Pull Request](https://github.com/CommandPrompt-Wang/BetterZUIKey/pulls)
 1. 在 [Releases](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) 下载最新 APK
-2. 安装后在 LSPosed Manager 中激活模块（勾选 `system_server` 和 `android`）
+2. 安装后在 LSPosed Manager 中激活模块，并将作用域设为 Android 系统框架（包名 `android`）
 3. 重启 system_server（您的 Root 管理器内提供软重启，无需重启设备）
 4. 打开应用，主页显示 `✅ 已激活` 即成功
    - 你可以忽略缺少 Root 权限的提示
@@ -123,13 +126,15 @@ system_server (MainHook)
 ## 开发构建
 
 ```bash
-git clone https://github.com/CommandPrompt-Wang/BetterZUIKey.git
+git clone --recurse-submodules https://github.com/CommandPrompt-Wang/BetterZUIKey.git
 cd BetterZUIKey
 ./gradlew assembleDebug
-# APK at: app/build/outputs/apk/debug/app-debug.apk
+# APK at: app/build/outputs/apk/debug/BetterZUIKey-v*.apk
 ```
 
-需要 Android Studio + JDK 17 + Android SDK 34+。
+需要 Android Studio + JDK 17 + Android SDK Platform 37（项目使用 `compileSdk = 37`；APK 的最低安装版本为 API 27）。Hook 运行时支持范围见[安装前置条件](#模块安装)，不等同于 APK 的最低安装版本。
+
+- Submodule 必须一并检出；CI 使用递归方式检出。
 - ~~模块通过反射调用 Xposed 框架因此本身不依赖任何特定版本的 Xposed API~~
 - 需要 [libxposed](https://github.com/libxposed/api) API 102
 - API 102 支持模块代码热重载；更新模块后由框架自动重载，旧代 Hook 与后台任务会先清理
@@ -209,12 +214,14 @@ cd BetterZUIKey
 ```
 app/src/main/java/moe/lovefirefly/betterzuikey/
 ├── Hook/                        # Xposed 拦截层 (system_server)
-│   ├── MainHook.java            # 入口 + L0~L4 安装 + IME hook 分发
+│   ├── MainHook.java            # system_server 入口 + L0~L4 安装 + 生命周期
 │   ├── L0Interceptor.java         # interceptKeyBeforeQueueing
 │   ├── L1Interceptor.java         # interceptKeyBeforeDispatching
 │   ├── L3Interceptor.java         # AOSP gesture (PhoneWindowManager)
 │   ├── L4Interceptor.java         # ZUI gesture (handleKeyGestureEvent)
 │   ├── MetaKeyRouter.java         # Win 短按/长按路由 + 组合键误触修复
+│   ├── MetaPassthroughState.java  # Win 透传状态与事件回放
+│   ├── PlatformHookProfile.java   # 按 Android SDK 选择 Hook 路径
 │   ├── ZUIKeyHook.java            # 507/508 智能键
 │   ├── FnKeyManager.java          # 虚拟 Fn + FnLock
 │   ├── HookContext.java           # 共享状态 + 配置热重载 + 智能键命令
@@ -246,6 +253,7 @@ app/src/main/java/moe/lovefirefly/betterzuikey/
 ├── SupportDialog.kt               # 求投喂（每版本一次）
 ├── ModalDialogGate.kt             # 启动期弹窗串行闸门
 ├── ConfigSyncProvider.kt          # ContentProvider IPC（App 侧）
+├── ModuleServiceBridge.java       # libxposed 系统服务桥接
 ├── AppKeyCommand*.kt              # 507/508 / Win 长按 命令执行与编辑
 ├── TermuxPermission*.kt           # Termux 权限授予
 ├── ModuleStatus.kt                # 模块自检探针

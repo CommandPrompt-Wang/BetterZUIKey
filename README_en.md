@@ -7,7 +7,7 @@
    <b><a href="README.md">简体中文</a></b> 丨 English
 </p>
 
-[![Android](https://img.shields.io/badge/API-34%2B-green)](https://developer.android.com/about/versions/15) [![Xposed](https://img.shields.io/badge/Xposed-LSPosed-blue)](https://github.com/LSPosed/LSPosed) [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7f52ff)](https://kotlinlang.org) [![Version](https://img.shields.io/github/v/release/CommandPrompt-Wang/BetterZUIKey?display_name=tag&label=Version)](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) [![License](https://img.shields.io/badge/License-GPL--3.0-orange)](LICENSE)
+[![Android Hook](https://img.shields.io/badge/Hook%20SDK-35%E2%80%9337-green)](https://developer.android.com/about/versions) [![Xposed](https://img.shields.io/badge/Xposed-LSPosed-blue)](https://github.com/LSPosed/LSPosed) [![Version](https://img.shields.io/github/v/release/CommandPrompt-Wang/BetterZUIKey?display_name=tag&label=Version)](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases) [![License](https://img.shields.io/badge/License-GPL--3.0-orange)](LICENSE)
 
 <p>An LSPosed module for overriding keyboard shortcuts on Lenovo ZUXOS devices</p>
 
@@ -46,6 +46,7 @@ BetterZUIKey is an [LSPosed](https://github.com/LSPosed/LSPosed) module that int
   - Select shortcuts use independent option labels (e.g. Ctrl+Enter: Keep Default / Insert Newline / Pass-through / Block)
 - **Built-in update checker** — Startup auto-check / long-press card to check now; four channels (Auto / GitHub / GitHub Mirror / Personal Mirror); release notes are viewable right in the dialog
 - **App templates** — Auto-switch shortcut config when different apps are in the foreground
+- **Win single-press mapping** — Map a Win tap to an arbitrary key or combo, including for remote-desktop workflows
 - **Virtual Fn key** — Simulate F1–F12 using media keys, with keyboard profile auto-editing, import & export
 - **Keyboard detective** — Built-in scanCode probe to help you map your physical keyboard's Fn-row
 - **Regional adaptation** — Independent override for ROW/CN/KR regional behavior differences
@@ -65,6 +66,7 @@ Since v1.7.0, BZK no longer hooks IME processes itself (the former DexKit strate
 |--------|--------------|------------|
 | [Gboard Ext](https://github.com/CommandPrompt-Wang/BetterZUIKey-GboardExt) | Gboard | Strict mode (language decided only by the framework), punctuation pipeline, quote/bracket auto-pairing, no commit on Enter in Chinese mode |
 | [Sogou OEM Ext](https://github.com/CommandPrompt-Wang/BetterZUIKey-SougouOEMExt) | Lenovo OEM Sogou IME | **Exposes languages as subtypes**, strict mode, punctuation pipeline, uppercase letters in Chinese mode, quote/bracket auto-pairing |
+| [WeType Ext](https://github.com/CommandPrompt-Wang/BetterZUIKey-WeTypeExt) | WeChat Input Method | Exposes Chinese/English subtypes, framework language switching and strict mode, English candidate control, punctuation/pairing, and physical-keyboard hotkeys |
 
 How to use: check the input method under "IME Enhancement → Input Method Adaptation Management → Use System Framework" so the framework takes over language switching; internal behaviors are then handled by the component module.
 
@@ -101,25 +103,27 @@ system_server (MainHook)
 
 ## Installation
 
-0. **Prerequisites**: ~~rooted device +~~ [LSPosed](https://github.com/LSPosed/LSPosed) installed, ZUXOS
+0. **Prerequisites**: [LSPosed 2.0.0+](https://github.com/LSPosed/LSPosed) installed, running ZUXOS
    - BetterZUIKey can now modify system settings without granting Root access
-   - Currently tested only on 1.5.04 (Android 16); unsure if lower versions based on Android 15 work
+   - Hooks are versioned for Android SDK 35–37 (Android 15–17); SDK 34 and unrecognized SDKs skip hook installation
+   - The current mainline includes the ZUXOS 2.5 (SDK 37) Win pass-through and remote-desktop mapping fix
    - Issues and Pull Requests welcome: [Issues](https://github.com/CommandPrompt-Wang/BetterZUIKey/issues) | [PRs](https://github.com/CommandPrompt-Wang/BetterZUIKey/pulls)
 1. Download the latest APK from [Releases](https://github.com/CommandPrompt-Wang/BetterZUIKey/releases)
-2. Install and activate the module in LSPosed Manager (check `system_server` and `android`)
+2. Install and activate the module in LSPosed Manager with the Android system framework scope (package `android`)
 3. Soft-reboot system_server (Your Root Manager provides a soft reboot — no full device restart needed)
 4. Open the app — the Home page should display `✅ Active`
 
 ## Building
 
 ```bash
-git clone https://github.com/CommandPrompt-Wang/BetterZUIKey.git
+git clone --recurse-submodules https://github.com/CommandPrompt-Wang/BetterZUIKey.git
 cd BetterZUIKey
 ./gradlew assembleDebug
-# APK at: app/build/outputs/apk/debug/app-debug.apk
+# APK at: app/build/outputs/apk/debug/BetterZUIKey-v*.apk
 ```
 
-Requires Android Studio + JDK 17 + Android SDK 34+.
+Requires Android Studio + JDK 17 + Android SDK Platform 37 (`compileSdk = 37`; the APK minimum install version is API 27). The hook runtime support range is listed under [Installation](#installation) and is separate from the APK minimum.
+- Clone the submodule recursively; CI does this automatically.
 - ~~The module invokes the Xposed framework via reflection and has no compile-time dependency on any specific Xposed API version.~~
 - Requires [libxposed](https://github.com/libxposed/api) API 102
 - API 102 hot reload is supported; framework-triggered updates clean up the old generation's hooks and background tasks first
@@ -197,12 +201,14 @@ The developer assumes no responsibility for system failures, data loss, or devic
 ```
 app/src/main/java/moe/lovefirefly/betterzuikey/
 ├── Hook/                        # Xposed interception layer (system_server)
-│   ├── MainHook.java            # Entry + L0~L4 install + IME hook dispatch
+│   ├── MainHook.java            # system_server entry + L0~L4 install + lifecycle
 │   ├── L0Interceptor.java         # interceptKeyBeforeQueueing
 │   ├── L1Interceptor.java         # interceptKeyBeforeDispatching
 │   ├── L3Interceptor.java         # AOSP gesture (PhoneWindowManager)
 │   ├── L4Interceptor.java         # ZUI gesture (handleKeyGestureEvent)
 │   ├── MetaKeyRouter.java         # Win short/long routing + combo Start Menu fix
+│   ├── MetaPassthroughState.java  # Win pass-through state and event replay
+│   ├── PlatformHookProfile.java   # Hook path selected by Android SDK
 │   ├── ZUIKeyHook.java            # Smart keys 507/508
 │   ├── FnKeyManager.java          # Virtual Fn + FnLock
 │   ├── HookContext.java           # Shared state + hot reload + app-key commands
@@ -234,6 +240,7 @@ app/src/main/java/moe/lovefirefly/betterzuikey/
 ├── SupportDialog.kt               # Support prompt (once per version)
 ├── ModalDialogGate.kt             # Startup modal-dialog serial gate
 ├── ConfigSyncProvider.kt          # ContentProvider IPC (app side)
+├── ModuleServiceBridge.java       # libxposed system-service bridge
 ├── AppKeyCommand*.kt              # 507/508 / Win long-press command run & edit
 ├── TermuxPermission*.kt           # Termux permission grant
 ├── ModuleStatus.kt                # Module self-check probe
