@@ -217,12 +217,11 @@ public final class KeyInjector {
 
     public static KeyEvent createReplayKeyEvent(KeyEvent src, boolean stripMeta) {
         if (src == null) return null;
-        long now = android.os.SystemClock.uptimeMillis();
         int metaState = src.getMetaState();
         if (stripMeta) {
             metaState &= ~KeyEvent.META_META_MASK;
         }
-        KeyEvent ev = new KeyEvent(now, now, src.getAction(), src.getKeyCode(),
+        KeyEvent ev = new KeyEvent(src.getDownTime(), src.getEventTime(), src.getAction(), src.getKeyCode(),
                 src.getRepeatCount(), metaState, src.getDeviceId(),
                 src.getScanCode(), src.getFlags());
         try {
@@ -263,11 +262,11 @@ public final class KeyInjector {
         try {
             long now = android.os.SystemClock.uptimeMillis();
             KeyEvent ev = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode,
-                    0, metaState, deviceId, scanCode, 0);
+                    0, KeyEvent.normalizeMetaState(metaState), deviceId, scanCode, 0);
             markAsKeyboard(ev);
             LogHelper.log(VerboseLevel.DEBUG, "INJECT",
                     " DOWN kc=", String.valueOf(keyCode),
-                    " meta=0x", Integer.toHexString(metaState),
+                    " meta=0x", Integer.toHexString(ev.getMetaState()),
                     " dev=", String.valueOf(deviceId),
                     " sc=", String.valueOf(scanCode),
                     " flags=0x", Integer.toHexString(ev.getFlags()));
@@ -313,7 +312,7 @@ public final class KeyInjector {
      * 「映射到…」专用：注入一个组合键。
      *
      * <p>顺序：修饰键 DOWN（Ctrl → Shift → Alt，每个先左后右）→ 主键 DOWN/UP →
-     * 修饰键 UP（逆序）。每个事件都带上「当时已按下（含自己）」的修饰位，与物理键盘一致。
+     * 释放时先抬起修饰键（逆序），最后抬起主键；UP 携带释放后的修饰状态。
      *
      * <p>修饰键必须作为**真实的按键事件**发出去，而不是只把修饰位塞进主键的
      * {@code metaState}：只有后者的话，应用侧的「Ctrl 是否按住」状态机不会建立，
@@ -338,19 +337,34 @@ public final class KeyInjector {
         injectKeyDown(map.getKeyCode(), acc, deviceId, map.getScanCode());
     }
 
-    /** Inject only the UP half of a mapped key/chord. */
-    public static void injectComboUp(MetaKeyMap map, int deviceId) {
-        if (map == null || !map.isSet() || map.getKeyCode() <= 0) return;
+    /**
+     * Release source modifiers before the action key. Remote clients may reconcile
+     * modifiers from each event's metaState before sending the actual key: an
+     * action UP carrying the old modifier snapshot can otherwise re-press Alt
+     * after its explicit UP. PowerToys handles modifier-first release (Case 1).
+     */
+    static java.util.List<KeyEvent> createComboReleaseEvents(MetaKeyMap map, int deviceId) {
+        java.util.List<KeyEvent> events = new java.util.ArrayList<>();
+        if (map == null || !map.isSet() || map.getKeyCode() <= 0) return events;
         java.util.List<kotlin.Pair<Integer, Integer>> mods = map.modifierKeySequence();
-        int acc = 0;
-        for (kotlin.Pair<Integer, Integer> mod : mods) {
-            acc |= mod.getSecond();
-        }
-        injectKeyUp(map.getKeyCode(), acc, deviceId, map.getScanCode());
+        int state = 0;
+        for (kotlin.Pair<Integer, Integer> mod : mods) state |= mod.getSecond();
+        long now = android.os.SystemClock.uptimeMillis();
         for (int i = mods.size() - 1; i >= 0; i--) {
             kotlin.Pair<Integer, Integer> mod = mods.get(i);
-            injectKeyUp(mod.getFirst(), acc, deviceId);
-            acc &= ~mod.getSecond();
+            state &= ~mod.getSecond();
+            events.add(new KeyEvent(now, now, KeyEvent.ACTION_UP, mod.getFirst(), 0,
+                    KeyEvent.normalizeMetaState(state), deviceId, 0, 0));
+        }
+        events.add(new KeyEvent(now, now, KeyEvent.ACTION_UP, map.getKeyCode(), 0,
+                0, deviceId, map.getScanCode(), 0));
+        return events;
+    }
+
+    /** Inject only the UP half of a mapped key/chord. */
+    public static void injectComboUp(MetaKeyMap map, int deviceId) {
+        for (KeyEvent event : createComboReleaseEvents(map, deviceId)) {
+            injectKeyUp(event.getKeyCode(), event.getMetaState(), deviceId, event.getScanCode());
         }
     }
 
@@ -387,8 +401,8 @@ public final class KeyInjector {
      * 注入「修饰键 + 主键（+ 外加键 + 触发键）」这一条和弦。
      *
      * <p>顺序：映射目标的修饰键 DOWN（Ctrl → Shift → Alt，每个先左后右）→ 主键 DOWN →
-     * 外加键（按用户按下的顺序）→ 触发键 DOWN/UP → 主键 UP → 映射修饰键 UP（逆序）。
-     * 每个事件都带上「当时已按下（含自己）」的修饰位，与物理键盘一致。
+     * 外加键（按用户按下的顺序）→ 触发键 DOWN/UP → 映射修饰键 UP（逆序）→ 主键 UP。
+     * DOWN 携带按下后的修饰位，UP 携带释放后的修饰位。
      *
      * <p>修饰键必须作为**真实的按键事件**发出去，而不是只把修饰位塞进主键的
      * {@code metaState}：只有后者的话，应用侧的「Ctrl 是否按住」状态机不会建立，
@@ -452,12 +466,12 @@ public final class KeyInjector {
             injectKeyUp(triggerKeyCode, acc, deviceId, triggerScanCode);
         }
 
-        injectKeyUp(keyCode, acc, deviceId, scanCode);
         for (int i = pressed.size() - 1; i >= 0; i--) {
             kotlin.Pair<Integer, Integer> m = pressed.get(i);
-            injectKeyUp(m.getFirst(), acc, deviceId);
             acc &= ~m.getSecond();
+            injectKeyUp(m.getFirst(), acc, deviceId);
         }
+        injectKeyUp(keyCode, acc, deviceId, scanCode);
     }
 
     private static boolean containsKeyCode(java.util.List<HookContext.PendingExtra> extras,
@@ -496,17 +510,54 @@ public final class KeyInjector {
         injectKeyUp(keyCode, metaState, deviceId, 0);
     }
 
+    /** A modifier UP describes the state AFTER release, including aggregate bits. */
+    static int metaStateAfterKeyUp(int keyCode, int state) {
+        int side;
+        int sides;
+        int aggregate;
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_CTRL_LEFT:
+            case KeyEvent.KEYCODE_CTRL_RIGHT:
+                side = keyCode == KeyEvent.KEYCODE_CTRL_LEFT ? KeyEvent.META_CTRL_LEFT_ON : KeyEvent.META_CTRL_RIGHT_ON;
+                sides = KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON;
+                aggregate = KeyEvent.META_CTRL_ON;
+                break;
+            case KeyEvent.KEYCODE_ALT_LEFT:
+            case KeyEvent.KEYCODE_ALT_RIGHT:
+                side = keyCode == KeyEvent.KEYCODE_ALT_LEFT ? KeyEvent.META_ALT_LEFT_ON : KeyEvent.META_ALT_RIGHT_ON;
+                sides = KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON;
+                aggregate = KeyEvent.META_ALT_ON;
+                break;
+            case KeyEvent.KEYCODE_SHIFT_LEFT:
+            case KeyEvent.KEYCODE_SHIFT_RIGHT:
+                side = keyCode == KeyEvent.KEYCODE_SHIFT_LEFT ? KeyEvent.META_SHIFT_LEFT_ON : KeyEvent.META_SHIFT_RIGHT_ON;
+                sides = KeyEvent.META_SHIFT_LEFT_ON | KeyEvent.META_SHIFT_RIGHT_ON;
+                aggregate = KeyEvent.META_SHIFT_ON;
+                break;
+            case KeyEvent.KEYCODE_META_LEFT:
+            case KeyEvent.KEYCODE_META_RIGHT:
+                side = keyCode == KeyEvent.KEYCODE_META_LEFT ? KeyEvent.META_META_LEFT_ON : KeyEvent.META_META_RIGHT_ON;
+                sides = KeyEvent.META_META_LEFT_ON | KeyEvent.META_META_RIGHT_ON;
+                aggregate = KeyEvent.META_META_ON;
+                break;
+            default: return state;
+        }
+        state &= ~(side | aggregate);
+        if ((state & sides) != 0) state |= aggregate;
+        return state;
+    }
+
     /** Inject a key UP event with explicit scanCode (for ZUI custom keys). */
     public static void injectKeyUp(int keyCode, int metaState, int deviceId, int scanCode) {
         if (keyCode <= 0) return;
         try {
             long now = android.os.SystemClock.uptimeMillis();
             KeyEvent ev = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode,
-                    0, metaState, deviceId, scanCode, 0);
+                    0, KeyEvent.normalizeMetaState(metaStateAfterKeyUp(keyCode, metaState)), deviceId, scanCode, 0);
             markAsKeyboard(ev);
             LogHelper.log(VerboseLevel.DEBUG, "INJECT",
                     " UP   kc=", String.valueOf(keyCode),
-                    " meta=0x", Integer.toHexString(metaState),
+                    " meta=0x", Integer.toHexString(ev.getMetaState()),
                     " dev=", String.valueOf(deviceId),
                     " sc=", String.valueOf(scanCode));
             Object im = HookCompat.callStaticMethod(

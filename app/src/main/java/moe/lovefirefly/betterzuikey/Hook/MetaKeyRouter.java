@@ -11,7 +11,7 @@ import static moe.lovefirefly.betterzuikey.Utils.LogHelper.VerboseLevel;
 /**
  * Win/Meta routing.
  * <p>
- * DOWN (incl. repeat) → L1 {@link #routeDownL1}. UP → L0 {@link #routeUpL0} only
+ * DOWN (incl. repeat) → L0 {@link #routeDownL0}. UP → L0 {@link #routeUpL0} only
  * (ZUI consumes Meta UP in beforeQueueing; it never reaches beforeDispatching).
  */
 public class MetaKeyRouter {
@@ -22,15 +22,15 @@ public class MetaKeyRouter {
         this.ctx = ctx;
     }
 
-    /** L1: first DOWN + repeat DOWN (long-press timer). */
-    public void routeDownL1(KeyEvent event, HookCompat.HookParam param) {
+    /** L0: first DOWN; complete session setup before any queued UP. */
+    public void routeDownL0(KeyEvent event, HookCompat.HookParam param) {
         int keyCode = event.getKeyCode();
         if (keyCode != KeyEvent.KEYCODE_META_LEFT
                 && keyCode != KeyEvent.KEYCODE_META_RIGHT) {
             return;
         }
         LogHelper.log(VerboseLevel.DEBUG,
-                "[WIN-HOT] routeDownL1 kc=", String.valueOf(keyCode),
+                "[WIN-HOT] routeDownL0 kc=", String.valueOf(keyCode),
                 " action=", String.valueOf(event.getAction()),
                 " repeat=", String.valueOf(event.getRepeatCount()),
                 " scan=", String.valueOf(event.getScanCode()),
@@ -68,11 +68,11 @@ public class MetaKeyRouter {
         ctx.lastMetaScanCode = scanCode;
         if (!ctx.metaSession.active) {
             ctx.beginMetaSession(event);
-            MetaTrace.session("Router", "begin (L1 fallback)", ctx);
+            MetaTrace.session("Router", "begin (L0)", ctx);
         } else {
             ctx.beginMetaSession(event);
         }
-        MetaTrace.decision("Router", "DOWN L1",
+        MetaTrace.decision("Router", "DOWN L0",
                 "metaSingle=", metaSingle.name(),
                 " zuiMeta=", String.valueOf(zuiMeta),
                 " imeWin=", String.valueOf(imeWinActive));
@@ -221,13 +221,14 @@ public class MetaKeyRouter {
 
         // IME long fires at 500ms; shortPress threshold is 2s — must consume before menu branches.
         if (ctx.metaSession.longFired) {
+            ctx.releaseMappedMetaOutput(false);
             boolean consumed = consumeUp(param, zuiMeta, "longFired UP (IME/voice)");
             ctx.fnKeyManager.stopWinLongPressRepeat();
             ctx.metaSession.clear();
             return consumed;
         }
 
-        if (ctx.isMetaMapped()) {
+        if (ctx.metaSession.mappedSession || ctx.metaSession.mappedOutputMap != null) {
             boolean standalone = shortPress
                     && !ctx.metaSession.fnMapped
                     && !ctx.metaSession.winComboUsed;

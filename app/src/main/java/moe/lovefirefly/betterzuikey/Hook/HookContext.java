@@ -40,8 +40,6 @@ public class HookContext {
     public static final int ZUI_META_SCAN_CODE = 787345;
     /** ZUI short vs long Meta threshold (ms), matches mLaunchAssistantRunnable delay. */
     public static final long ZUI_META_LONG_PRESS_MS = 2000L;
-    /** Delay standalone Meta mapping briefly so priority Meta combinations can win. */
-    private static final long META_MAP_DECISION_DELAY_MS = 80L;
 
     /** Per-press Win/Meta session — reset on DOWN, cleared after UP handling. */
     public final MetaKeySession metaSession = new MetaKeySession();
@@ -135,8 +133,6 @@ public class HookContext {
     private android.os.Handler appKeyLongHandler;
     private Runnable appKeyLongRunnable;
     private android.os.Handler fallbackMainHandler;
-    private android.os.Handler mappedMetaHandler;
-    private Runnable mappedMetaRunnable;
 
     private android.os.Handler getFallbackMainHandler() {
         if (fallbackMainHandler == null) {
@@ -245,6 +241,8 @@ public class HookContext {
         public volatile MetaKeyMap mappedOutputMap;
         public volatile boolean mappedOutputActive;
         public volatile boolean mappedOutputPending;
+        /** Routing ownership is fixed at DOWN, independent of later foreground/config changes. */
+        public volatile boolean mappedSession;
         /** Voice or IME long-press fired during this press. */
         public volatile boolean longFired;
         /** A top-row key was Fn-mapped during this Meta press (Win consumed as modifier). */
@@ -279,6 +277,7 @@ public class HookContext {
             mappedOutputMap = null;
             mappedOutputActive = false;
             mappedOutputPending = false;
+            mappedSession = false;
             downTimeMs = System.currentTimeMillis();
             scanCode = event.getScanCode();
             keyCode = event.getKeyCode();
@@ -339,6 +338,7 @@ public class HookContext {
             mappedOutputMap = null;
             mappedOutputActive = false;
             mappedOutputPending = false;
+            mappedSession = false;
             // mergedKeyCode 故意不在这里清：合并键的 UP 可能晚于 Meta 的 UP
             // （见 consumeMergedComboKey）。它由 begin() 或那个键自己的 UP 清除。
             downTimeMs = 0;
@@ -487,58 +487,119 @@ public class HookContext {
     }
 
     /** Start the PowerToys-style held output for a mapped standalone Meta key. */
-    public boolean startMappedMetaOutput(KeyEvent event) {
+    public synchronized boolean startMappedMetaOutput(KeyEvent event) {
         if (!isMetaMapped() || event == null
                 || metaSession.mappedOutputActive || metaSession.mappedOutputPending) return false;
         MetaKeyMap map = MetaKeyMap.parse(effectiveMapTarget());
         if (!map.isSet()) return false;
-        final long generation = metaSession.generation;
+        metaSession.mappedSession = true;
         metaSession.mappedOutputMap = map;
         metaSession.mappedOutputPending = true;
-        android.os.Handler handler = resolvePolicyHandler();
-        Runnable decision = () -> {
-            mappedMetaRunnable = null;
-            mappedMetaHandler = null;
-            if (!metaSession.active || metaSession.generation != generation
-                    || !metaSession.mappedOutputPending
-                    || metaSession.mappedOutputMap != map) {
-                return;
-            }
-            metaSession.mappedOutputPending = false;
-            metaSession.mappedOutputActive = true;
-            armRemapInject();
-            KeyInjector.injectComboDown(map, metaSession.deviceId);
-            MetaTrace.decision("Router", "mapped DOWN → hold mapped target",
-                    "map=", map.serialize());
-        };
-        mappedMetaHandler = handler;
-        mappedMetaRunnable = decision;
-        handler.postDelayed(decision, META_MAP_DECISION_DELAY_MS);
-        MetaTrace.decision("Router", "mapped DOWN deferred for priority combo",
-                "ms=", String.valueOf(META_MAP_DECISION_DELAY_MS),
-                " map=", map.serialize());
+        // Decide on the first companion key or physical release, never a timer:
+        // an already emitted standalone action cannot be retracted by Win+E.
+        MetaTrace.decision("Router", "mapped DOWN pending until companion/release",
+                "map=", map.serialize());
         return true;
     }
 
+    private final java.util.Map<Long, KeyEvent> mappedCompanionDowns =
+            new java.util.LinkedHashMap<>();
+
+    private final java.util.Set<Long> mappedCompanionSuppressed = new java.util.HashSet<>();
+
+    private static boolean prefixOwnsKey(MetaKeyMap map, int keyCode) {
+        if (map == null) return false;
+        if (map.getKeyCode() == keyCode) return true;
+        for (kotlin.Pair<Integer, Integer> modifier : map.modifierKeySequence()) {
+            if (modifier.getFirst() == keyCode) return true;
+        }
+        return false;
+    }
+
+    private static long mappedCompanionId(KeyEvent event) {
+        return ((long) event.getDeviceId() << 32) | (event.getKeyCode() & 0xffffffffL);
+    }
+
+    static int mappedCompanionMetaState(int physicalState, MetaKeyMap map) {
+        int state = physicalState & ~KeyEvent.META_META_MASK;
+        if (map != null) {
+            for (kotlin.Pair<Integer, Integer> modifier : map.modifierKeySequence()) {
+                state |= modifier.getSecond();
+            }
+        }
+        return KeyEvent.normalizeMetaState(state);
+    }
+
+    /** Consume physical companions and replay one coherent virtual keyboard stream. */
+    public synchronized boolean handleMappedMetaCompanion(KeyEvent event) {
+        if (event == null || event.getDeviceId() < 0 || MetaTrace.isTraceOnly()) return false;
+        int kc = event.getKeyCode();
+        if (kc == KeyEvent.KEYCODE_META_LEFT || kc == KeyEvent.KEYCODE_META_RIGHT) return false;
+        if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) {
+            return false;
+        }
+        long id = mappedCompanionId(event);
+        boolean captured = mappedCompanionDowns.containsKey(id);
+        if (!captured) {
+            if (!metaSession.active || metaSession.upHandled
+                    || metaSession.mappedOutputMap == null
+                    || event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (isMetaMappingPriorityCombo(event)) {
+                cancelPendingMappedMetaOutput();
+                releaseMappedMetaOutput(false);
+                metaSession.winComboUsed = true;
+                return false;
+            }
+            activatePendingMappedMetaOutput();
+            mappedCompanionDowns.put(id, new KeyEvent(event));
+            if (prefixOwnsKey(metaSession.mappedOutputMap, kc)) mappedCompanionSuppressed.add(id);
+            metaSession.winComboUsed = true;
+            metaSuppressStartMenu = true;
+            fnKeyManager.cancelWinLongPressTimer();
+            cancelZuiAssistantTimer();
+        }
+        MetaKeyMap heldMap = metaSession.mappedOutputActive ? metaSession.mappedOutputMap : null;
+        // A physical key identical to an owned prefix must not release that prefix.
+        if (!mappedCompanionSuppressed.contains(id)) {
+            emitMappedCompanion(event, mappedCompanionMetaState(event.getMetaState(), heldMap));
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            mappedCompanionDowns.remove(id);
+            mappedCompanionSuppressed.remove(id);
+        }
+        return true;
+    }
+
+    void emitMappedCompanion(KeyEvent event, int metaState) {
+        KeyEvent snapshot = new KeyEvent(event.getDownTime(), event.getEventTime(),
+                event.getAction(), event.getKeyCode(), event.getRepeatCount(), metaState,
+                event.getDeviceId(), event.getScanCode(), event.getFlags());
+        KeyEvent built = KeyInjector.createReplayKeyEvent(snapshot, false);
+        registerPassthroughReplayId(KeyInjector.getEventId(built));
+        MetaTrace.decision("Router", "mapped companion replay",
+                "kc=", String.valueOf(event.getKeyCode()),
+                " action=", String.valueOf(event.getAction()),
+                " meta=", Integer.toHexString(metaState));
+        KeyInjector.injectBuiltEvent(built);
+    }
+
     /** Activate a deferred mapping before a non-priority key is passed through. */
-    public boolean activatePendingMappedMetaOutput() {
+    public synchronized boolean activatePendingMappedMetaOutput() {
         MetaKeyMap map = metaSession.mappedOutputMap;
         if (!metaSession.mappedOutputPending || map == null) return false;
-        cancelMappedMetaDecision();
         metaSession.mappedOutputPending = false;
         metaSession.mappedOutputActive = true;
         armRemapInject();
-        KeyInjector.injectComboDown(map, metaSession.deviceId);
+        emitMappedPrefixDown(map);
         MetaTrace.decision("Router", "mapped DOWN → activate before combo",
                 "map=", map.serialize());
         return true;
     }
 
     /** Cancel a deferred mapping because a priority Meta combination won. */
-    public boolean cancelPendingMappedMetaOutput() {
+    public synchronized boolean cancelPendingMappedMetaOutput() {
         MetaKeyMap map = metaSession.mappedOutputMap;
         if (!metaSession.mappedOutputPending || map == null) return false;
-        cancelMappedMetaDecision();
         metaSession.mappedOutputPending = false;
         metaSession.mappedOutputMap = null;
         metaSession.winComboUsed = true;
@@ -549,16 +610,16 @@ public class HookContext {
     }
 
     /** Release the mapped output on physical Meta UP, tapping a still-pending map if standalone. */
-    public boolean releaseMappedMetaOutput(boolean standaloneTap) {
+    public synchronized boolean releaseMappedMetaOutput(boolean standaloneTap) {
         MetaKeyMap map = metaSession.mappedOutputMap;
         if (map == null) return false;
         if (metaSession.mappedOutputPending) {
-            cancelMappedMetaDecision();
             metaSession.mappedOutputPending = false;
             metaSession.mappedOutputMap = null;
             if (standaloneTap) {
                 armRemapInject();
-                KeyInjector.injectCombo(map, metaSession.deviceId);
+                emitMappedPrefixDown(map);
+                emitMappedPrefixUp(map);
                 MetaTrace.decision("Router", "mapped tap → emit deferred target",
                         "map=", map.serialize());
             }
@@ -567,25 +628,62 @@ public class HookContext {
 
         if (!metaSession.mappedOutputActive) return false;
         armRemapInject();
-        KeyInjector.injectComboUp(map, metaSession.deviceId);
+        emitMappedPrefixUp(map);
         metaSession.mappedOutputActive = false;
         metaSession.mappedOutputMap = null;
+        // Transfer keys still physically held from prefix ownership to their own
+        // DOWN/UP lifecycle after releasing the mapped shortcut.
+        for (Long id : mappedCompanionSuppressed) {
+            KeyEvent down = mappedCompanionDowns.get(id);
+            if (down != null) emitMappedCompanion(down,
+                    mappedCompanionMetaState(down.getMetaState(), null));
+        }
+        mappedCompanionSuppressed.clear();
         MetaTrace.decision("Router", "mapped UP → release mapped target",
                 "map=", map.serialize());
         return true;
     }
 
-    private void cancelMappedMetaDecision() {
-        if (mappedMetaHandler != null && mappedMetaRunnable != null) {
-            mappedMetaHandler.removeCallbacks(mappedMetaRunnable);
+    void emitMappedPrefixDown(MetaKeyMap map) {
+        int state = 0;
+        long now = SystemClock.uptimeMillis();
+        for (kotlin.Pair<Integer, Integer> modifier : map.modifierKeySequence()) {
+            state |= modifier.getSecond();
+            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN,
+                    modifier.getFirst(), 0, KeyEvent.normalizeMetaState(state),
+                    metaSession.deviceId, 0, 0);
+            emitMappedCompanion(down, down.getMetaState());
         }
-        mappedMetaHandler = null;
-        mappedMetaRunnable = null;
+        KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN,
+                map.getKeyCode(), 0, KeyEvent.normalizeMetaState(state),
+                metaSession.deviceId, map.getScanCode(), 0);
+        emitMappedCompanion(down, down.getMetaState());
+    }
+
+    void emitMappedPrefixUp(MetaKeyMap map) {
+        for (KeyEvent up : KeyInjector.createComboReleaseEvents(map, metaSession.deviceId)) {
+            // Prefix and companions require the SAME exact-ID bypass of ZUI/KGC.
+            // A timing guard that returns to the original hook is not sufficient:
+            // native IME/shortcut handling can consume one half of a modifier.
+            emitMappedCompanion(up, up.getMetaState());
+        }
     }
 
     /** Stop all held Meta output owned by this HookContext generation. */
-    public void stopForHotReload() {
-        cancelMappedMetaDecision();
+    public synchronized void stopForHotReload() {
+        // Retire only keys this generation replayed, before releasing its prefix.
+        for (java.util.Map.Entry<Long, KeyEvent> entry : mappedCompanionDowns.entrySet()) {
+            if (mappedCompanionSuppressed.contains(entry.getKey())) continue;
+            KeyEvent down = entry.getValue();
+            KeyEvent up = new KeyEvent(down.getDownTime(), SystemClock.uptimeMillis(),
+                    KeyEvent.ACTION_UP, down.getKeyCode(), 0,
+                    down.getMetaState(), down.getDeviceId(), down.getScanCode(), down.getFlags());
+            emitMappedCompanion(up, mappedCompanionMetaState(
+                    KeyInjector.metaStateAfterKeyUp(up.getKeyCode(), up.getMetaState()),
+                    metaSession.mappedOutputActive ? metaSession.mappedOutputMap : null));
+        }
+        mappedCompanionDowns.clear();
+        mappedCompanionSuppressed.clear();
         cancelZuiAssistantTimer();
         fnKeyManager.cancelWinLongPressTimer();
         fnKeyManager.stopWinLongPressRepeat();
@@ -593,7 +691,7 @@ public class HookContext {
         MetaKeyMap mapped = metaSession.mappedOutputMap;
         if (metaSession.mappedOutputActive && mapped != null) {
             armRemapInject();
-            KeyInjector.injectComboUp(mapped, metaSession.deviceId);
+            emitMappedPrefixUp(mapped);
         }
 
         for (PendingExtra e : new java.util.ArrayList<>(pendingExtras)) {
@@ -672,6 +770,11 @@ public class HookContext {
         if ((!cfg.zuxKeyboardFuncEnabled || !isMetaPassthrough())
                 && passthroughState.hasActiveOrCaptured()) {
             releasePassthroughOnReset();
+        }
+        if (metaSession.mappedOutputMap != null && (!isMetaMapped()
+                || !metaSession.mappedOutputMap.serialize().equals(effectiveMapTarget()))) {
+            releaseMappedMetaOutput(false);
+            metaSession.winComboUsed = true;
         }
         LogHelper.log(VerboseLevel.INFO, "Config hot-reloaded, templates=",
             String.valueOf(cfg.templates != null ? cfg.templates.size() : 0));
@@ -1570,7 +1673,13 @@ public class HookContext {
         return passthroughState.hasActiveOrCaptured();
     }
 
-    public void onForegroundPackageChanged() {
+    public synchronized void onForegroundPackageChanged() {
+        if (metaSession.mappedOutputMap != null) {
+            releaseMappedMetaOutput(false);
+            metaSession.winComboUsed = true;
+            fnKeyManager.cancelWinLongPressTimer();
+            cancelZuiAssistantTimer();
+        }
         if (!isMetaPassthrough() && passthroughState.hasActiveOrCaptured()) {
             releasePassthroughOnReset();
         }
@@ -1602,6 +1711,8 @@ public class HookContext {
                 KeyInjector.isModifierKeyCode(snapshot.getKeyCode()));
     }
 
+    // Hold the context monitor across state transition AND injection; otherwise
+    // another hook thread can enqueue UP before the preceding DOWN batch.
     private void replayPassthroughOutput(java.util.List<MetaPassthroughState.Output<KeyEvent>> output) {
         if (output == null || output.isEmpty()) return;
         for (MetaPassthroughState.Output<KeyEvent> out : output) {
@@ -1612,7 +1723,7 @@ public class HookContext {
         }
     }
 
-    public void onPassthroughMetaDown(KeyEvent event) {
+    public synchronized void onPassthroughMetaDown(KeyEvent event) {
         if (event == null) return;
         MetaPassthroughState.Result<KeyEvent> res =
                 passthroughState.metaDown(toPassthroughEvent(event));
@@ -1630,7 +1741,7 @@ public class HookContext {
         return handleMetaPassthroughCompanionEvent(event);
     }
 
-    boolean handleMetaPassthroughCompanionEvent(KeyEvent event) {
+    synchronized boolean handleMetaPassthroughCompanionEvent(KeyEvent event) {
         if (event == null) return false;
         int kc = event.getKeyCode();
         if (kc == KeyEvent.KEYCODE_META_LEFT || kc == KeyEvent.KEYCODE_META_RIGHT) {
@@ -1660,7 +1771,7 @@ public class HookContext {
      * @return true if Meta output was already emitted (or modifiers flushed)
      *         so the caller must NOT inject a standalone Meta tap.
      */
-    public boolean onPassthroughMetaUp(KeyEvent event) {
+    public synchronized boolean onPassthroughMetaUp(KeyEvent event) {
         if (event == null) return false;
         boolean wasActive = passthroughState.isOutputActive();
         MetaPassthroughState.Result<KeyEvent> res =
@@ -1669,7 +1780,7 @@ public class HookContext {
         return wasActive || !res.output.isEmpty();
     }
 
-    public void releasePassthroughOnReset() {
+    public synchronized void releasePassthroughOnReset() {
         MetaPassthroughState.ResetResult<KeyEvent> rr = passthroughState.reset();
         if (!rr.wasOutputActive) return;
         for (MetaPassthroughState.Event<KeyEvent> ev : rr.heldCompanions) {

@@ -436,7 +436,7 @@ public class L1Interceptor  {
                 return;
         }
 
-        // Meta key — DOWN only at L1 (UP handled at L0 beforeQueueing)
+        // Meta key — defensive dispatch guard; physical session is owned by L0
         if (keyCode == KeyEvent.KEYCODE_META_LEFT
                 || keyCode == KeyEvent.KEYCODE_META_RIGHT) {
             if (ctx.isSyntheticMetaTap(event)) {
@@ -445,11 +445,12 @@ public class L1Interceptor  {
             }
             MetaTrace.event("L1", event, ctx);
             if (MetaTrace.isTraceOnly()) {
-                if (down) new MetaKeyRouter(ctx).routeDownL1(event, param);
+                if (down) new MetaKeyRouter(ctx).routeDownL0(event, param);
                 return;
             }
             if (down) {
-                new MetaKeyRouter(ctx).routeDownL1(event, param);
+                // Session ownership belongs to L0. A delayed dispatch DOWN is
+                // only consumed here, never allowed to restart a released press.
                 if (!param.isReturnEarly()) {
                     param.setResult(true);
                     MetaTrace.decision("L1", "Meta → withhold DOWN");

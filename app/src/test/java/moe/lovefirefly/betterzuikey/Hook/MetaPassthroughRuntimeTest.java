@@ -220,4 +220,17 @@ public class MetaPassthroughRuntimeTest {
         assertEquals("No IME profile matched",
                 HookContext.formatLanguageSwitchToast(false, false, null, null, false));
     }
+    @Test
+    public void modifierUpClearsReleasedSideAndAggregate() {
+        int ctrl = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_RIGHT_ON;
+        int alt = KeyEvent.META_ALT_ON | KeyEvent.META_ALT_RIGHT_ON;
+        assertEquals(ctrl, KeyInjector.metaStateAfterKeyUp(KeyEvent.KEYCODE_ALT_RIGHT, ctrl | alt));
+        assertEquals(0, KeyInjector.metaStateAfterKeyUp(KeyEvent.KEYCODE_CTRL_RIGHT, ctrl));
+        assertEquals(KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON,
+                KeyInjector.metaStateAfterKeyUp(KeyEvent.KEYCODE_CTRL_RIGHT,
+                        ctrl | KeyEvent.META_CTRL_LEFT_ON));
+        assertEquals(ctrl | alt, KeyInjector.metaStateAfterKeyUp(KeyEvent.KEYCODE_E, ctrl | alt));
+        assertEquals(0, KeyInjector.metaStateAfterKeyUp(KeyEvent.KEYCODE_META_LEFT,
+                KeyEvent.META_META_ON | KeyEvent.META_META_LEFT_ON));
+    }
 }

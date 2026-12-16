@@ -62,12 +62,20 @@ public class L0Interceptor  {
             return;
         }
 
-        // 模块自己为「映射到…」注入的组合键：整体放行，避免二次消费
-        if (ctx.isRemapInjecting(event)) return;
-
         // 放行模式重放的 Meta / 伴随键：按精确事件 ID 放行，跳过 ZUI L0 与状态机
         if (ctx.isPassthroughReplayEvent(event)) {
             param.setResult(false);
+            return;
+        }
+
+        // 模块自己为「映射到…」注入的组合键：整体放行，避免二次消费
+        if (ctx.isRemapInjecting(event)) return;
+
+        // Physical companion metaState still contains Win in InputReader even
+        // when L0 strips it. Consume and replay with the held mapping instead.
+        // Captured UP/repeats are handled here even after the Meta session ends.
+        if (ctx.handleMappedMetaCompanion(event)) {
+            param.setResult(true);
             return;
         }
 
@@ -87,31 +95,6 @@ public class L0Interceptor  {
                 param.setResult(false);
                 return;
             }
-        }
-
-        // Priority combinations must win before a deferred standalone mapping
-        // is activated. Their physical trigger is consumed by the normal Fn
-        // section below, while the mapped target is never sent to the host.
-        if (ctx.isMappedMetaOutputPending(event)) {
-            if (ctx.isMetaMappingPriorityCombo(event)) {
-                ctx.cancelPendingMappedMetaOutput();
-            } else if (event.getAction() == KeyEvent.ACTION_DOWN
-                    && event.getRepeatCount() == 0) {
-                ctx.activatePendingMappedMetaOutput();
-            }
-        } else if (ctx.isMappedMetaOutputActive(event)
-                && ctx.isMetaMappingPriorityCombo(event)) {
-            // Once the decision window has elapsed, the target may already
-            // have reached the host; release it before handling the priority key.
-            ctx.releaseMappedMetaOutput(false);
-        }
-
-        // The mapped target is already held for this physical Meta press.
-        // Strip Meta so subsequent physical keys behave like PowerToys
-        // remapping instead of entering the legacy merged-combo path.
-        if (ctx.isMappedMetaOutputActive(event)) {
-            KeyInjector.stripMetaState(event, KeyEvent.META_META_MASK);
-            return;
         }
 
         // 已并进映射和弦的那个键：DOWN 重复与 UP 都要接着吃掉；
@@ -139,7 +122,7 @@ public class L0Interceptor  {
         if (pt) PassthroughTrace.in("L0", event, ctx);
         try {
 
-        // Meta key — DOWN at L1; UP at L0 only (never reaches beforeDispatching)
+        // Meta key — own physical DOWN/UP at L0 before dispatch can lag behind
         if (keyCode == KeyEvent.KEYCODE_META_LEFT
                 || keyCode == KeyEvent.KEYCODE_META_RIGHT) {
             if (ctx.isSyntheticMetaTap(event)) {
@@ -172,13 +155,17 @@ public class L0Interceptor  {
                 if (ctx.isMetaPassthrough()) {
                     ctx.onPassthroughMetaDown(event);
                 }
+                // Complete DOWN at the same queueing stage as UP. Dispatch can
+                // lag behind queueing; a late L1 DOWN must never reopen a session.
+                new MetaKeyRouter(ctx).routeDownL0(event, param);
             } else if (!down && repeatCount == 0 && physical) {
                 if (new MetaKeyRouter(ctx).routeUpL0(event, param)) {
                     MetaTrace.hookResult("L0", true);
                     return;
                 }
             }
-            param.setResult(false);
+            // Withhold repeats too: only explicitly replayed Meta may reach apps.
+            param.setResult(physical);
             return;
         }
 

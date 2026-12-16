@@ -131,4 +131,20 @@ public class MetaPassthroughStateTest {
         assertFalse(state.isOutputActive());
         assertFalse(state.hasActiveOrCaptured());
     }
+    @Test
+    public void ordinaryKeyAfterCompletedChordDoesNotRestartMeta() {
+        MetaPassthroughState<String> state = new MetaPassthroughState<>();
+        state.metaDown(event("meta-down", 117, true, true));
+        assertEquals(Arrays.asList("meta-down", "e-down"),
+                values(state.companion(event("e-down", 33, true, false), false)));
+        state.companion(event("e-up", 33, false, false), false);
+        assertEquals(Arrays.asList("meta-up"),
+                values(state.metaUp(event("meta-up", 117, false, true))));
+        MetaPassthroughState.Result<String> plain =
+                state.companion(event("l-down", 40, true, false), false);
+        assertFalse(plain.consumed);
+        assertTrue(plain.output.isEmpty());
+        assertFalse(state.hasActiveOrCaptured());
+    }
+
 }
